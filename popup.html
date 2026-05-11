@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>划词翻译</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    background: #1e1e2e;
+    color: #cdd6f4;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  .titlebar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; height: 34px; background: #181825;
+    -webkit-app-region: drag; user-select: none; flex-shrink: 0;
+  }
+  .titlebar span { font-size: 12px; color: #6c7086; }
+  .titlebar button {
+    -webkit-app-region: no-drag;
+    width: 26px; height: 22px; border: none; background: transparent;
+    color: #6c7086; cursor: pointer; border-radius: 4px; font-size: 13px;
+  }
+  .titlebar button:hover { background: #f38ba8; color: #1e1e2e; }
+
+  .main {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    padding: 20px; overflow-y: auto;
+  }
+  .main::-webkit-scrollbar { width: 4px; }
+  .main::-webkit-scrollbar-thumb { background: #45475a; border-radius: 2px; }
+
+  .hint { text-align: center; color: #45475a; }
+  .hint .icon { font-size: 36px; margin-bottom: 10px; }
+  .hint kbd {
+    background: #313244; color: #6c7086; padding: 2px 8px;
+    border-radius: 4px; border: 1px solid #45475a;
+  }
+
+  .result-box { width: 100%; }
+  .status-line {
+    display: flex; align-items: center; justify-content: center;
+    gap: 8px; margin-bottom: 14px;
+  }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; }
+  .status-dot.idle { background: #6c7086; }
+  .status-dot.translating { background: #f9e2af; animation: pulse .8s infinite; }
+  .status-dot.done { background: #a6e3a1; }
+  .status-dot.error { background: #f38ba8; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .2; } }
+
+  .status-text { font-size: 12px; color: #6c7086; }
+
+  .translated-text {
+    font-size: 20px; line-height: 1.6; color: #cdd6f4;
+    word-break: break-word; white-space: pre-wrap; text-align: center;
+  }
+
+  .error-text {
+    font-size: 14px; color: #f38ba8; text-align: center;
+    word-break: break-word;
+  }
+
+  .footer {
+    display: flex; align-items: center; justify-content: flex-end;
+    height: 30px; padding: 0 12px; background: #181825; flex-shrink: 0;
+  }
+  .copy-btn {
+    font-size: 11px; background: #313244; color: #6c7086;
+    border: none; padding: 3px 10px; border-radius: 4px; cursor: pointer;
+  }
+  .copy-btn:hover { color: #cdd6f4; }
+  .copy-btn.copied { background: #a6e3a1; color: #1e1e2e; }
+</style>
+</head>
+<body>
+
+<div class="titlebar">
+  <span>划词翻译</span>
+  <button onclick="window.close()" title="关闭">&times;</button>
+</div>
+
+<div class="main" id="main">
+  <div class="hint" id="hint">
+    <div class="icon">&#11014;</div>
+    <div>按住 <kbd>Alt</kbd> 选中英文 &rarr; 松开 <kbd>Alt</kbd> 即可翻译</div>
+  </div>
+</div>
+
+<div class="footer">
+  <button class="copy-btn" id="copyBtn" onclick="doCopy()" style="display:none">复制</button>
+</div>
+
+<script>
+const LABEL = { idle: '就绪', translating: '翻译中', done: '完成', error: '失败' };
+let lastId = 0;
+let resultText = '';
+
+async function tick() {
+  try {
+    const res = await fetch('/api/translation');
+    const d = await res.json();
+
+    if (d.time === lastId) return;
+    lastId = d.time;
+
+    const main = document.getElementById('main');
+    const hint = document.getElementById('hint');
+    const copyBtn = document.getElementById('copyBtn');
+
+    if (d.status === 'idle') {
+      main.innerHTML = ''; main.appendChild(hint);
+      hint.style.display = ''; copyBtn.style.display = 'none';
+      return;
+    }
+
+    hint.style.display = 'none';
+
+    if (d.status === 'translating') {
+      copyBtn.style.display = 'none';
+      main.innerHTML = '<div class="result-box">' +
+        '<div class="status-line"><span class="status-dot translating"></span><span class="status-text">翻译中...</span></div>' +
+        '<div class="translated-text" style="opacity:.4;font-size:15px">' + esc(d.original.substring(0, 80)) + (d.original.length > 80 ? '...' : '') + '</div>' +
+      '</div>';
+    } else if (d.status === 'done') {
+      resultText = d.result;
+      copyBtn.style.display = '';
+      main.innerHTML = '<div class="result-box">' +
+        '<div class="status-line"><span class="status-dot done"></span><span class="status-text">' + LABEL.done + '</span></div>' +
+        '<div class="translated-text">' + esc(d.result) + '</div>' +
+      '</div>';
+    } else if (d.status === 'error') {
+      copyBtn.style.display = 'none';
+      main.innerHTML = '<div class="result-box">' +
+        '<div class="status-line"><span class="status-dot error"></span><span class="status-text">' + LABEL.error + '</span></div>' +
+        '<div class="error-text">' + esc(d.error) + '</div>' +
+      '</div>';
+    }
+  } catch {}
+}
+
+function esc(s) {
+  const el = document.createElement('div');
+  el.textContent = s;
+  return el.innerHTML;
+}
+
+function doCopy() {
+  navigator.clipboard.writeText(resultText).then(function() {
+    var b = document.getElementById('copyBtn');
+    b.textContent = '已复制'; b.classList.add('copied');
+    setTimeout(function() { b.textContent = '复制'; b.classList.remove('copied'); }, 1400);
+  });
+}
+
+setInterval(tick, 600);
+tick();
+</script>
+</body>
+</html>
